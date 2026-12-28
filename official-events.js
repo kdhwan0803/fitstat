@@ -10,7 +10,7 @@
  function show(){
   const anchor=app.querySelector('#mine')||app.querySelector('.homeTools');if(!anchor)return;
   const now=Date.now(),ts=Date.parse(data?.checked),old=document.getElementById(key);
-  const valid=data?.schema===1&&ts<=now+300000&&now-ts<6*3600000&&Array.isArray(data.events);
+  const valid=data?.schema===1&&ts<=now+300000&&now-ts<16*3600000&&Array.isArray(data.events);
   const groups=valid?data.events.filter(g=>Date.parse(g.start)<=now&&now<Date.parse(g.end)&&Array.isArray(g.items)&&g.url?.startsWith(source+'pages/')):[];
   const sig=JSON.stringify([ts,groups]);if(old&&last===sig)return;last=sig;
   const expanded=old?.querySelector('details[open]');old?.remove();if(!groups.length)return;
