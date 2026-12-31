@@ -18,7 +18,7 @@
   var SHAPE = /^\/(?:(?:brand|compare|creatine|guide|privacy|product|protein|recommend)\/(?:[a-z0-9-]{1,40}\/)?)?$/;
   // 'yes2' = allowed in this browser under the wording of 2026-12-31 (store clicks with product details, feature use). 'no' = refused.
   // Nothing saved, or the older 'yes' that was given for a shorter list = not answered yet: the question is shown again and nothing is sent meanwhile.
-  var KEY = 'fitstat2.stats', YES = 'yes2';
+  var KEY = 'fitstat2.stats', YES = 'yes3';
   var FILTERS = ['type', 'brand', 'size2kg', 'sugar', 'avoid', 'search'], PLACES = ['home_rank', 'home_detail', 'home_compare', 'home_stack', 'product_page', 'recommend'];
   var VIEWS = {
     home: ['/', 'FITSTAT 홈'], protein: ['/app/protein', 'FITSTAT 앱 · 프로틴 랭킹'], creatine: ['/app/creatine', 'FITSTAT 앱 · 크레아틴 랭킹'],
@@ -147,6 +147,7 @@
     var np = nowPath(), m, h1, pop = d.getElementById('pop');
     page.path = null; lastItem = null;
     pageView(np[0], np[1]);
+    if (!once.po && /(?:^|[?&])src=push(?:&|$)/.test(loc.search)) { once.po = 1; send('alert_open'); }   // arrived by pressing a price alert
     if ((m = /^\/product\/(\d{1,5})\/$/.exec(page.path || ''))) { h1 = d.querySelector('h1'); viewItem(m[1], h1 ? h1.textContent : ''); }
     if (pop && pop.open && (m = /^#item-(\d{1,5})$/.exec(loc.hash))) viewItem(m[1], appName(m[1]));   // a product opened by its own link before this file ran
   }
@@ -182,7 +183,10 @@
     ship: function (x) { if (x && typeof x.on === 'boolean') send('shipping_toggle', { shipping: x.on ? 'included' : 'excluded' }); },
     // Once for each time the tool is opened. The amounts, daily use and chosen products are never passed in.
     budget_run: function (x) { var c = cat2(x && x.c), k = 'b' + c; if (!c || ran[k]) return; ran[k] = 1; send('budget_recommend', { item_category: c }); },
-    stack_run: function () { if (ran.s) return; ran.s = 1; send('stack_calculate'); }
+    stack_run: function () { if (ran.s) return; ran.s = 1; send('stack_calculate'); },
+    // Price-fall push: the product number and which kind of rule. The target amount and the push address are never passed in.
+    push_on: function (x) { var id = itemId(x && x.id), m = x && (x.mode === 'target' || x.mode === 'pct5' || x.mode === 'pct10') ? x.mode : null; if (id && m) send('alert_subscribe', { item_id: id, alert_rule: m }); },
+    push_off: function (x) { var id = itemId(x && x.id); if (id) send('alert_unsubscribe', { item_id: id }); }
   };
   w.fitstatTrack = function (name, data) { try { if (MAP.hasOwnProperty(name)) MAP[name](data || {}); } catch (e) {} };
 
