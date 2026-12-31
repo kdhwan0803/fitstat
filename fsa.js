@@ -17,15 +17,16 @@
   var ID = 'G-G7JJ1NJSBP', HOST = 'fitstat.kr', ORIGIN = 'https://' + HOST, DAYS = +'395', NOTFOUND = '페이지를 찾을 수 없습니다 | FITSTAT';
   var SHAPE = /^\/(?:(?:brand|compare|creatine|guide|privacy|product|protein|recommend)\/(?:[a-z0-9-]{1,40}\/)?)?$/;
   // 'yes2' = allowed in this browser under the wording of 2026-12-31 (store clicks with product details, feature use). 'no' = refused.
+  // With the price alerts on, the build writes a later version here (see analytics.mjs), because the alert events were added to the list.
   // Nothing saved, or the older 'yes' that was given for a shorter list = not answered yet: the question is shown again and nothing is sent meanwhile.
-  var KEY = 'fitstat2.stats', YES = 'yes3';
+  var KEY = 'fitstat2.stats', YES = 'yes4';
   var FILTERS = ['type', 'brand', 'size2kg', 'sugar', 'avoid', 'search'], PLACES = ['home_rank', 'home_detail', 'home_compare', 'home_stack', 'product_page', 'recommend'];
   var VIEWS = {
     home: ['/', 'FITSTAT 홈'], protein: ['/app/protein', 'FITSTAT 앱 · 프로틴 랭킹'], creatine: ['/app/creatine', 'FITSTAT 앱 · 크레아틴 랭킹'],
     'compare-protein': ['/app/compare-protein', 'FITSTAT 앱 · 프로틴 가격 비교'], 'compare-creatine': ['/app/compare-creatine', 'FITSTAT 앱 · 크레아틴 가격 비교'],
     sns: ['/app/sns', 'FITSTAT 앱 · SNS용 이미지'], compare: ['/app/compare', 'FITSTAT 앱 · 가격 비교']
   };
-  var on = false, loaded = false, ready = false, pending = [], mem = '', log = [], page = { path: null, url: '', title: '' }, first = true, lastItem = null, openItem = null, once = {}, lastFilter = '', ran = {};
+  var on = false, loaded = false, ready = false, pending = [], mem = '', log = [], page = { path: null, url: '', title: '' }, first = true, lastItem = null, openItem = null, once = {}, lastFilter = '', ran = {}, seen = {};
 
   // mem holds the answer for this page only, when the browser would not save it.
   function choice() { if (mem) return mem; try { var v = w.localStorage.getItem(KEY); return v === YES ? 'yes' : v === 'no' ? 'no' : ''; } catch (e) { return ''; } }
@@ -147,9 +148,29 @@
     var np = nowPath(), m, h1, pop = d.getElementById('pop');
     page.path = null; lastItem = null;
     pageView(np[0], np[1]);
-    if (!once.po && /(?:^|[?&])src=push(?:&|$)/.test(loc.search)) { once.po = 1; send('alert_open'); }   // arrived by pressing a price alert
+    askPush();
     if ((m = /^\/product\/(\d{1,5})\/$/.exec(page.path || ''))) { h1 = d.querySelector('h1'); viewItem(m[1], h1 ? h1.textContent : ''); }
     if (pop && pop.open && (m = /^#item-(\d{1,5})$/.exec(loc.hash))) viewItem(m[1], appName(m[1]));   // a product opened by its own link before this file ran
+  }
+
+  // ---- arrived by pressing a price alert. The address alone (?src=push) proves nothing: a reload, a bookmark or a shared link carries it too.
+  // So the service worker is asked. It remembers for one minute, in memory, that an alert was pressed, and confirms it once.
+  function askPush() {
+    if (once.po || !counting() || !/(?:^|[?&])src=push(?:&|$)/.test(loc.search)) return;
+    try {
+      if (!('serviceWorker' in navigator) || !w.MessageChannel) return;
+      once.po = 1;
+      navigator.serviceWorker.ready.then(function (reg) {
+        if (!reg || !reg.active) return;
+        var ch = new w.MessageChannel();
+        ch.port1.onmessage = function (e) { var m = e.data; if (m && m.fitstat === 'opened' && m.ok === true) send('alert_open'); };
+        reg.active.postMessage({ fitstat: 'opened?' }, [ch.port2]);
+      }).catch(function () {});
+    } catch (e) {}
+  }
+  // A page that was already open and is brought forward by an alert is told so by the service worker.
+  function listenPush() {
+    try { if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', function (e) { var m = e.data; if (m && m.fitstat === 'opened' && m.ok === true && m.front === 1) send('alert_open'); }); } catch (e) {}
   }
 
   // ---- pages
@@ -185,7 +206,13 @@
     budget_run: function (x) { var c = cat2(x && x.c), k = 'b' + c; if (!c || ran[k]) return; ran[k] = 1; send('budget_recommend', { item_category: c }); },
     stack_run: function () { if (ran.s) return; ran.s = 1; send('stack_calculate'); },
     // Price-fall push: the product number and which kind of rule. The target amount and the push address are never passed in.
-    push_on: function (x) { var id = itemId(x && x.id), m = x && (x.mode === 'target' || x.mode === 'pct5' || x.mode === 'pct10') ? x.mode : null; if (id && m) send('alert_subscribe', { item_id: id, alert_rule: m }); },
+    // push_seen: the request button of a product that can be asked for was at least half on screen (once for a product in one page).
+    // push_try: the button was pressed. push_no: the browser did not give the permission.
+    // push_on: the server accepted it. alert_subscribe = a product this browser did not have; alert_subscribe_update = its rule was replaced.
+    push_seen: function (x) { var id = itemId(x && x.id); if (id && !seen[id] && counting()) { seen[id] = 1; send('alert_offer_view', { item_id: id }); } },
+    push_try: function (x) { var id = itemId(x && x.id), m = x && (x.mode === 'target' || x.mode === 'pct5' || x.mode === 'pct10') ? x.mode : null; if (id && m) send('alert_subscribe_click', { item_id: id, alert_rule: m }); },
+    push_no: function (x) { var id = itemId(x && x.id); if (id) send('alert_subscribe_blocked', { item_id: id }); },
+    push_on: function (x) { var id = itemId(x && x.id), m = x && (x.mode === 'target' || x.mode === 'pct5' || x.mode === 'pct10') ? x.mode : null; if (id && m) send(x.fresh === false ? 'alert_subscribe_update' : 'alert_subscribe', { item_id: id, alert_rule: m }); },
     push_off: function (x) { var id = itemId(x && x.id); if (id) send('alert_unsubscribe', { item_id: id }); }
   };
   w.fitstatTrack = function (name, data) { try { if (MAP.hasOwnProperty(name)) MAP[name](data || {}); } catch (e) {} };
@@ -277,7 +304,7 @@
 
   w.fitstatStats = { id: ID, why: why, choose: choose, log: log };
   if (why() !== '') w['ga-disable-' + ID] = true;
-  start(); begin();
+  start(); begin(); listenPush();
   var pop0 = d.getElementById('pop');
   if (pop0) pop0.addEventListener('close', function () { lastItem = null; openItem = null; ran = {}; });
   d.addEventListener('click', onClick, true);
