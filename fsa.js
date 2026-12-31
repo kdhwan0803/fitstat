@@ -1,8 +1,11 @@
 /* FITSTAT visit statistics (browser side). Written to /fsa.js by analytics.mjs and loaded on every page.
    Sent: a page address rebuilt from a fixed list of path shapes, the referring site's domain, a product number,
-         a store host name, and the event names listed in MAP below.
+         the event names listed in MAP below with their fixed words (which filter, which sort, shipping on or off), and for a
+         store button what the button itself carries: product number, name, brand, category, material, the price and unit
+         price and rank shown at that moment, the store host name, whether the link is an affiliate link, and where it was.
    Never sent: answers or typed values of any form, weight, health or allergy answers, what a recommendation showed,
-         search words, target prices, the part of the address after "?" or "#", shared links.
+         search words, target prices, budgets and daily amounts, which items were avoided or which sugar limit was picked,
+         the part of the address after "?" or "#", shared links.
    Opt-in: until the visitor allows statistics in this browser (the question at the bottom of the page, or the button on
    /privacy/), nothing is loaded from Google, nothing is sent and no cookie is made. Events that happen before that are dropped.
    Also nothing on any host other than HOST, when the browser sends Global Privacy Control or Do Not Track, or after the
@@ -13,16 +16,19 @@
   if (w.fitstatStats) return;
   var ID = 'G-G7JJ1NJSBP', HOST = 'fitstat.kr', ORIGIN = 'https://' + HOST, DAYS = +'395', NOTFOUND = '페이지를 찾을 수 없습니다 | FITSTAT';
   var SHAPE = /^\/(?:(?:brand|compare|creatine|guide|privacy|product|protein|recommend)\/(?:[a-z0-9-]{1,40}\/)?)?$/;
-  var KEY = 'fitstat2.stats';   // 'yes' = allowed in this browser, 'no' = refused. Nothing saved = not answered yet.
+  // 'yes2' = allowed in this browser under the wording of 2026-12-31 (store clicks with product details, feature use). 'no' = refused.
+  // Nothing saved, or the older 'yes' that was given for a shorter list = not answered yet: the question is shown again and nothing is sent meanwhile.
+  var KEY = 'fitstat2.stats', YES = 'yes2';
+  var FILTERS = ['type', 'brand', 'size2kg', 'sugar', 'avoid', 'search'], PLACES = ['home_rank', 'home_detail', 'home_compare', 'home_stack', 'product_page', 'recommend'];
   var VIEWS = {
     home: ['/', 'FITSTAT 홈'], protein: ['/app/protein', 'FITSTAT 앱 · 프로틴 랭킹'], creatine: ['/app/creatine', 'FITSTAT 앱 · 크레아틴 랭킹'],
     'compare-protein': ['/app/compare-protein', 'FITSTAT 앱 · 프로틴 가격 비교'], 'compare-creatine': ['/app/compare-creatine', 'FITSTAT 앱 · 크레아틴 가격 비교'],
     sns: ['/app/sns', 'FITSTAT 앱 · SNS용 이미지'], compare: ['/app/compare', 'FITSTAT 앱 · 가격 비교']
   };
-  var on = false, loaded = false, ready = false, pending = [], mem = '', log = [], page = { path: null, url: '', title: '' }, first = true, lastItem = null, openItem = null, once = {};
+  var on = false, loaded = false, ready = false, pending = [], mem = '', log = [], page = { path: null, url: '', title: '' }, first = true, lastItem = null, openItem = null, once = {}, lastFilter = '', ran = {};
 
   // mem holds the answer for this page only, when the browser would not save it.
-  function choice() { if (mem) return mem; try { var v = w.localStorage.getItem(KEY); return v === 'yes' || v === 'no' ? v : ''; } catch (e) { return ''; } }
+  function choice() { if (mem) return mem; try { var v = w.localStorage.getItem(KEY); return v === YES ? 'yes' : v === 'no' ? 'no' : ''; } catch (e) { return ''; } }
   // '' = statistics are sent. Any other value = nothing leaves this browser. 'ask' = the visitor has not answered yet.
   function why() {
     if (navigator.globalPrivacyControl === true) return 'gpc';
@@ -54,6 +60,12 @@
     return out.length ? '?' + out.join('&') : '';
   }
   function itemId(v) { v = String(v); return /^\d{1,5}$/.test(v) ? v : null; }
+  // Only fixed words and product facts written by the site pass these. Nothing a visitor typed goes through them.
+  function cat2(v) { return v === 'protein' || v === 'creatine' ? v : undefined; }
+  function pathCat() { var m = /^\/(?:app\/)?(protein|creatine)(?:\/|$)/.exec(page.path || ''); return m ? m[1] : undefined; }
+  function word(v) { v = String(v == null ? '' : v); return /^[0-9A-Za-z\uAC00-\uD7A3 .%+-]{1,24}$/.test(v) ? v : undefined; }
+  function text(v, n) { v = String(v == null ? '' : v).replace(/\s+/g, ' ').trim(); return v ? v.slice(0, n) : undefined; }
+  function whole(v) { return /^\d{1,9}$/.test(String(v)) ? +v : undefined; }
 
   function send(name, params) {
     if (!counting()) return;
@@ -71,7 +83,7 @@
     if (path === page.path || !counting()) return;
     var ref = first ? referrer() : page.url;
     page = { path: path, url: ORIGIN + path, title: String(title || '').slice(0, 120) };
-    lastItem = null;
+    lastItem = null; lastFilter = ''; ran = {};
     emit(['set', { page_location: page.url, page_title: page.title, page_referrer: ref }]);
     send('page_view', { page_location: page.url + (first ? campaign() : ''), page_title: page.title, page_referrer: ref });
     first = false;
@@ -123,7 +135,7 @@
   // withdraws: sending stops, what was waiting is thrown away and the cookies are removed. Returns false when the answer could not be saved.
   function choose(yes) {
     var saved = true, v = yes ? 'yes' : 'no';
-    try { w.localStorage.setItem(KEY, v); mem = ''; } catch (e) { saved = false; mem = v; }
+    try { w.localStorage.setItem(KEY, yes ? YES : 'no'); mem = ''; } catch (e) { saved = false; mem = v; }
     unask();
     if (yes) { start(); begin(); }
     else { on = false; pending = []; w['ga-disable-' + ID] = true; dropCookies(); }
@@ -154,11 +166,28 @@
     fav: function (x) { var id = itemId(x && x.id); if (id && x.on === true) send('add_to_wishlist', { items: [{ item_id: id }] }); },
     goal: function (x) { var id = itemId(x && x.id); if (id) send('goal_save', { item_id: id }); },   // the amount is never passed in
     rec_start: function () { if (!once.rs && counting()) { once.rs = 1; send('recommend_start'); } },
-    rec_done: function () { if (!once.rd && counting()) { once.rd = 1; send('recommend_complete'); } }
+    rec_done: function () { if (!once.rd && counting()) { once.rd = 1; send('recommend_complete'); } },
+    // Feature use. A filter is reported by its kind; a chosen word goes along only for material, brand and the 2 kg box.
+    // What was avoided, the sugar limit and the search words are never passed in. Typing in the search box counts once until another filter is used.
+    filter: function (x) {
+      var k = FILTERS.indexOf(x && x.k) >= 0 ? x.k : null, p, key;
+      if (!k) return;
+      p = { filter: k, item_category: cat2(x.c) || pathCat() };
+      if (k === 'type' || k === 'brand' || k === 'size2kg') p.filter_choice = word(x.v);
+      key = k + '|' + (p.filter_choice || '');
+      if (key === lastFilter) return;
+      lastFilter = key; send('filter_use', p);
+    },
+    sort: function (x) { var v = x && (x.v === 'pay' || x.v === 'unit') ? x.v : null; if (v) send('sort_change', { sort: v, item_category: cat2(x.c) || pathCat() }); },
+    ship: function (x) { if (x && typeof x.on === 'boolean') send('shipping_toggle', { shipping: x.on ? 'included' : 'excluded' }); },
+    // Once for each time the tool is opened. The amounts, daily use and chosen products are never passed in.
+    budget_run: function (x) { var c = cat2(x && x.c), k = 'b' + c; if (!c || ran[k]) return; ran[k] = 1; send('budget_recommend', { item_category: c }); },
+    stack_run: function () { if (ran.s) return; ran.s = 1; send('stack_calculate'); }
   };
   w.fitstatTrack = function (name, data) { try { if (MAP.hasOwnProperty(name)) MAP[name](data || {}); } catch (e) {} };
 
-  // ---- store buttons. Only the store's host name and the product number are sent, never the link.
+  // ---- store buttons. A store button is a link that carries data-fsid (written by the pages) or a Coupang Partners link.
+  // Sent: the store's host name and the product facts on the button. Never the link itself.
   function clickItem(a) {
     var m, c, b;
     if ((m = /^\/product\/(\d{1,5})\/$/.exec(page.path || ''))) return m[1];
@@ -175,11 +204,15 @@
       if (!a || a.target !== '_blank') return;
       u = new URL(a.href);
       if (!/^https?:$/.test(u.protocol) || u.hostname === loc.hostname) return;
-      var partner = /(^|\.)coupang\.com$/.test(u.hostname);
+      var partner = /(^|\.)coupang\.com$/.test(u.hostname), g = function (k) { return a.getAttribute('data-fs' + k); };
       // label sources, shipping policies and reference links are not store buttons
-      if (!partner && !/(^|\s)(btn|primary|sub|cpbtn)(\s|$)/.test(a.className) && !a.closest('.phead')) return;
-      var where = a.closest('#pop') ? 'home_detail' : /^\/product\//.test(page.path || '') ? 'product_page' : page.path === '/recommend/' ? 'recommend' : /^\/app\/compare/.test(page.path || '') ? 'home_compare' : /^\/(app\/|$)/.test(page.path || '') ? 'home_rank' : 'other';
-      send('store_click', { store: partner ? 'coupang' : u.hostname.replace(/^www\./, '').slice(0, 60), link_type: partner ? 'partner' : 'official', item_id: clickItem(a), placement: where });
+      if (!partner && g('id') == null) return;
+      var where = PLACES.indexOf(g('w')) >= 0 ? g('w') : a.closest('#pop') ? 'home_detail' : /^\/product\//.test(page.path || '') ? 'product_page' : page.path === '/recommend/' ? 'recommend' : /^\/app\/compare/.test(page.path || '') ? 'home_compare' : /^\/(app\/|$)/.test(page.path || '') ? 'home_rank' : 'other';
+      var c = cat2(g('c')), aff = partner || g('a') === '1';
+      send('store_click', { store: partner ? 'coupang' : u.hostname.replace(/^www\./, '').slice(0, 60), link_type: aff ? 'partner' : 'official', affiliate: aff ? 'yes' : 'no',
+        item_id: itemId(g('id')) || clickItem(a), item_name: text(g('n'), 100), item_brand: text(g('b'), 40), item_category: c, material: g('t') === '크레아틴' ? '일반 모노' : text(g('t'), 20),
+        rank: whole(g('r')), price: whole(g('p')), unit_price: whole(g('u')), unit_basis: c === 'protein' ? 'protein_25g' : c === 'creatine' ? 'creatine_5g' : undefined,
+        price_basis: g('k') === 'ship' ? 'with_shipping' : g('k') === 'item' ? 'item_only' : undefined, currency: 'KRW', placement: where });
     } catch (e) {}
   }
 
@@ -200,7 +233,7 @@
     askBox = mk('div', 'position:fixed;left:50%;transform:translateX(-50%);bottom:10px;z-index:9;box-sizing:border-box;width:calc(100% - 20px);max-width:520px;margin:0;padding:12px 14px;border:1px solid #d9ddd3;border-radius:16px;background:#fff;color:#141810;box-shadow:0 8px 28px rgba(20,24,16,.2);font-size:14px;font-weight:400;line-height:1.5;word-break:keep-all;text-align:left');
     askBox.id = 'fsaask'; askBox.setAttribute('role', 'region'); askBox.setAttribute('aria-label', '방문 통계 허용 선택');
     var t = mk('p', 'margin:0 0 4px;font-size:15px;font-weight:800', '방문 통계를 내도 될까요?');
-    var p = mk('p', 'margin:0 0 10px', '본 화면과 누른 판매처 버튼만 Google Analytics로 세요. 입력한 값은 보내지 않고, 허용 전에는 아무것도 보내지 않아요. ');
+    var p = mk('p', 'margin:0 0 10px', '본 화면, 누른 판매처 버튼과 그 상품, 쓴 기능(필터·정렬 등)을 Google Analytics로 세요. 입력한 값은 보내지 않고, 허용 전에는 아무것도 보내지 않아요. ');
     var a = mk('a', 'color:inherit;font-weight:700;text-decoration:underline', '자세히'); a.setAttribute('href', '/privacy/');
     var row = mk('div', 'display:flex;gap:8px'), no = mk('button', B, '허용 안 함'), yes = mk('button', B, '허용');
     no.setAttribute('type', 'button'); yes.setAttribute('type', 'button');
@@ -242,7 +275,7 @@
   if (why() !== '') w['ga-disable-' + ID] = true;
   start(); begin();
   var pop0 = d.getElementById('pop');
-  if (pop0) pop0.addEventListener('close', function () { lastItem = null; openItem = null; });
+  if (pop0) pop0.addEventListener('close', function () { lastItem = null; openItem = null; ran = {}; });
   d.addEventListener('click', onClick, true);
   d.addEventListener('auxclick', onClick, true);
   wire(); ask();
