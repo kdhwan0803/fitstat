@@ -17,10 +17,10 @@
   var ID = 'G-G7JJ1NJSBP', HOST = 'fitstat.kr', ORIGIN = 'https://' + HOST, DAYS = +'395', NOTFOUND = '페이지를 찾을 수 없습니다 | FITSTAT';
   var SHAPE = /^\/(?:(?:brand|compare|creatine|guide|privacy|product|protein|recommend)\/(?:[a-z0-9-]{1,40}\/)?)?$/;
   // 'yes2' = allowed in this browser under the wording of 2026-12-31 (store clicks with product details, feature use). 'no' = refused.
-  // With the price alerts on, the build writes a later version here (see analytics.mjs), because the alert events were added to the list.
+  // With the price alerts on, and again with the home hero on, the build writes a later version here (see analytics.mjs), because events were added to the list.
   // Nothing saved, or the older 'yes' that was given for a shorter list = not answered yet: the question is shown again and nothing is sent meanwhile.
-  var KEY = 'fitstat2.stats', YES = 'yes4';
-  var FILTERS = ['type', 'brand', 'size2kg', 'sugar', 'avoid', 'search'], PLACES = ['home_rank', 'home_detail', 'home_compare', 'home_stack', 'product_page', 'recommend'];
+  var KEY = 'fitstat2.stats', YES = 'yes5';
+  var FILTERS = ['type', 'brand', 'size2kg', 'sugar', 'avoid', 'search'], PLACES = ['home_rank', 'home_detail', 'home_compare', 'home_stack', 'product_page', 'recommend'], HERO = ['matcha', 'choco', 'berry', 'vanilla', 'creatine'];
   var VIEWS = {
     home: ['/', 'FITSTAT 홈'], protein: ['/app/protein', 'FITSTAT 앱 · 프로틴 랭킹'], creatine: ['/app/creatine', 'FITSTAT 앱 · 크레아틴 랭킹'],
     'compare-protein': ['/app/compare-protein', 'FITSTAT 앱 · 프로틴 가격 비교'], 'compare-creatine': ['/app/compare-creatine', 'FITSTAT 앱 · 크레아틴 가격 비교'],
@@ -213,7 +213,11 @@
     push_try: function (x) { var id = itemId(x && x.id), m = x && (x.mode === 'target' || x.mode === 'pct5' || x.mode === 'pct10') ? x.mode : null; if (id && m) send('alert_subscribe_click', { item_id: id, alert_rule: m }); },
     push_no: function (x) { var id = itemId(x && x.id); if (id) send('alert_subscribe_blocked', { item_id: id }); },
     push_on: function (x) { var id = itemId(x && x.id), m = x && (x.mode === 'target' || x.mode === 'pct5' || x.mode === 'pct10') ? x.mode : null; if (id && m) send(x.fresh === false ? 'alert_subscribe_update' : 'alert_subscribe', { item_id: id, alert_rule: m }); },
-    push_off: function (x) { var id = itemId(x && x.id); if (id) send('alert_unsubscribe', { item_id: id }); }
+    push_off: function (x) { var id = itemId(x && x.id); if (id) send('alert_unsubscribe', { item_id: id }); },
+    // Home first screen. hero_cta: one of its two buttons was pressed. hero_theme: the visitor picked a background theme by hand
+    // (theme button, swipe or arrow key). The change that runs by itself every few seconds is never passed in.
+    hero_cta: function (x) { var to = x && (x.to === 'recommend' || x.to === 'compare') ? x.to : null; if (to) send('hero_cta_click', { hero_cta: to, hero_theme: HERO.indexOf(x.v) >= 0 ? x.v : undefined }); },
+    hero_theme: function (x) { var v = x && HERO.indexOf(x.v) >= 0 ? x.v : null, by = x && (x.by === 'button' || x.by === 'swipe' || x.by === 'key') ? x.by : undefined; if (v) send('hero_theme_select', { hero_theme: v, method: by }); }
   };
   w.fitstatTrack = function (name, data) { try { if (MAP.hasOwnProperty(name)) MAP[name](data || {}); } catch (e) {} };
 
